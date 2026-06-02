@@ -23,7 +23,7 @@ body{font-family:-apple-system,sans-serif;background:#0d1117;color:#e6edf3;min-h
 .code{font-weight:bold;font-size:1.1em}
 .prc{font-size:1.3em;font-weight:bold}
 .up{color:#ef4444}.dn{color:#22c55e}
-#chart,#chart2{width:100%;height:700px}
+#chart,#chart2{width:100%;min-height:700px}
 @media(max-width:768px){#chart,#chart2{height:500px}}
 .card{background:#1c2333;border-radius:10px;border:1px solid #30363d;padding:12px;margin-bottom:10px}
 .card-t{font-size:.8em;color:#8b949e;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #30363d}
@@ -68,6 +68,14 @@ select,input{background:#0d1117;border:1px solid #30363d;color:#e6edf3;padding:5
 .trade-box .lb{color:#8b949e}
 .trade-box .vl{font-weight:bold}
 .trade-box .vl.up{color:#ef4444}.trade-box .vl.dn{color:#22c55e}
+.ind-bar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+.ind-bar .lbl{color:#8b949e;font-size:.8em;margin-right:4px;white-space:nowrap}
+.ind-chip{padding:4px 10px;background:#1c2333;border:1px solid #30363d;color:#8b949e;border-radius:14px;cursor:pointer;font-size:.78em;user-select:none;transition:all .15s;display:inline-flex;align-items:center;gap:4px}
+.ind-chip:hover{border-color:#58a6ff;color:#e6edf3}
+.ind-chip.on{background:#58a6ff;color:#000;font-weight:bold;border-color:#58a6ff}
+.ind-chip .num{background:rgba(0,0,0,.3);border-radius:50%;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:.65em;font-weight:bold}
+.ind-chip.on .num{background:rgba(0,0,0,.3)}
+.ind-hint{color:#6e7681;font-size:.7em;margin-left:4px}
 </style>
 </head>
 <body>
@@ -84,9 +92,22 @@ select,input{background:#0d1117;border:1px solid #30363d;color:#e6edf3;padding:5
 <button class="mbtn" onclick="swM('target',event)">🎯 目标训练</button>
 <button class="mbtn" onclick="swM('targetblind',event)">🎯 目标盲测</button>
 <button class="mbtn" onclick="swM('board',event)">🏆 排行榜</button>
-<span style="margin-left:12px;color:#8b949e;font-size:.8em;line-height:2.4">副指标：</span>
-<button class="mbtn on" id="indKDJ" onclick="swI('kdj')">KDJ</button>
-<button class="mbtn" id="indDMA" onclick="swI('dma')">DMA</button>
+</div>
+<div class="ind-bar" id="indBar">
+<span class="lbl">📊 副指标：</span>
+<span class="ind-chip on" data-ind="kdj" onclick="toggleInd(this)">KDJ <span class="num">1</span></span>
+<span class="ind-chip on" data-ind="macd" onclick="toggleInd(this)">MACD <span class="num">2</span></span>
+<span class="ind-chip" data-ind="rsi" onclick="toggleInd(this)">RSI</span>
+<span class="ind-chip" data-ind="wr" onclick="toggleInd(this)">WR</span>
+<span class="ind-chip" data-ind="boll" onclick="toggleInd(this)">BOLL</span>
+<span class="ind-chip" data-ind="bias" onclick="toggleInd(this)">BIAS</span>
+<span class="ind-chip" data-ind="dma" onclick="toggleInd(this)">DMA</span>
+<span class="ind-chip" data-ind="dmi" onclick="toggleInd(this)">DMI</span>
+<span class="ind-chip" data-ind="mfi" onclick="toggleInd(this)">MFI</span>
+<span class="ind-chip" data-ind="obv" onclick="toggleInd(this)">OBV</span>
+<span class="ind-chip" data-ind="vr" onclick="toggleInd(this)">VR</span>
+<span class="ind-chip" data-ind="wvad" onclick="toggleInd(this)">WVAD</span>
+<span class="ind-hint">（点击选择，最多5个，成交量固定显示）</span>
 </div>
 
 <!-- 训练/盲测模式 -->
@@ -273,22 +294,154 @@ function apiPost(p,d){return fetch('/api/'+p,{method:'POST',headers:{'Content-Ty
 var T={bl:false,d:null,a:null,x:false,t:0,c:0,s:0,p:0,n:0,g:10,h:[],ch:'',ct:null,si:'kdj',buyPoint:null,isTarget:false,target:0,targetDays:0,maxDays:100,targetPnl:0};
 function isBlind(){return T.bl}
 
-// 切换副指标
-function swI(si){
-T.si=si;
-document.getElementById('indKDJ').className=si==='kdj'?'mbtn on':'mbtn';
-document.getElementById('indDMA').className=si==='dma'?'mbtn on':'mbtn';
-if(T.d&&T.d.klines){
-var marks=T.buyPoint?[{date:T.buyPoint.date,price:T.buyPoint.price,type:'buy'}]:[];
-var trainStep=+document.getElementById('sL').value||90;
-drawK(T.ct,T.d.klines,T.si,marks,trainStep);
+// ===== 副指标多选系统 =====
+var MAX_IND = 5;
+var selectedInds = ['kdj', 'macd']; // 默认选中，按顺序
+var indColors = {
+  kdj: ['#60a5fa','#f59e0b','#a855f7'],
+  macd: ['#60a5fa','#f59e0b'],
+  rsi: ['#60a5fa','#f59e0b','#a855f7'],
+  wr: ['#60a5fa','#f59e0b'],
+  boll: ['#ef4444','#60a5fa','#22c55e'],
+  bias: ['#60a5fa','#f59e0b','#a855f7'],
+  dma: ['#60a5fa','#f59e0b'],
+  dmi: ['#f59e0b','#ef4444','#22c55e'],
+  mfi: ['#60a5fa'],
+  obv: ['#a855f7'],
+  vr: ['#60a5fa'],
+  wvad: ['#f59e0b'],
+  vol: ['#60a5fa']
+};
+var indNames = {
+  kdj: ['K','D','J'],
+  macd: ['DIF','DEA'],
+  rsi: ['RSI_6','RSI_12','RSI_24'],
+  wr: ['WR_14','WR_6'],
+  boll: ['BOLL上轨','BOLL中轨','BOLL下轨'],
+  bias: ['BIAS_6','BIAS_12','BIAS_24'],
+  dma: ['DMA','AMA'],
+  dmi: ['ADX','+DI','-DI'],
+  mfi: ['MFI'],
+  obv: ['OBV'],
+  vr: ['VR'],
+  wvad: ['WVAD'],
+  vol: ['成交量']
+};
+
+function getIndSeries(ind, ks, gridIdx, yAxisIdx){
+  var colors = indColors[ind] || ['#60a5fa'];
+  var names = indNames[ind] || [ind];
+  var series = [];
+  var dataKeys = {
+    kdj: ['kdj_k','kdj_d','kdj_j'],
+    macd: ['macd_dif','macd_dea'],
+    rsi: ['rsi_6','rsi_12','rsi_24'],
+    wr: ['wr_14','wr_6'],
+    boll: ['boll_upper','boll_mid','boll_lower'],
+    bias: ['bias_6','bias_12','bias_24'],
+    dma: ['dma','dma_ama'],
+    dmi: ['adx','plus_di','minus_di'],
+    mfi: ['mfi'],
+    obv: ['obv'],
+    vr: ['vr'],
+    wvad: ['wvad'],
+    vol: ['_volume']
+  };
+  var keys = dataKeys[ind] || [];
+  for(var i=0;i<names.length;i++){
+    var key = keys[i];
+    var isVol = (key==='_volume');
+    series.push({
+      name: names[i],
+      type: isVol ? 'bar' : 'line',
+      data: ks.map(function(k,j){
+        if(isVol) return {value:k.volume||0, itemStyle:{color:oh_cache[j][1]>=oh_cache[j][0]?'rgba(239,68,68,0.6)':'rgba(34,197,94,0.6)'}};
+        return k[key];
+      }),
+      smooth: isVol ? false : 0.3,
+      symbol: 'none',
+      xAxisIndex: gridIdx,
+      yAxisIndex: yAxisIdx,
+      itemStyle: {color: colors[i] || '#60a5fa'},
+      lineStyle: {width: 1.5}
+    });
+  }
+  // 特殊: MACD柱状图
+  if(ind==='macd'){
+    series.push({
+      name: 'MACD柱',
+      type: 'bar',
+      data: ks.map(function(k){return{value:k.macd_bar,itemStyle:{color:k.macd_bar>=0?'#ef4444':'#22c55e'}}}),
+      xAxisIndex: gridIdx,
+      yAxisIndex: yAxisIdx
+    });
+  }
+  return series;
 }
-// 同步更新个股模式图表
-if(ST.ct&&ST.klines&&ST.klines.length){
-var show=ST.klines.slice(0,ST.curDay);
-var marks=ST.trades.filter(function(t){return t.action==='buy'||t.action==='sell'}).map(function(t){return{date:t.date,price:t.price,type:t.action}});
-drawK(ST.ct,show,T.si,marks,ST.step||90);
+
+// 记录每个指标的"首选位置"，取消再选时回到原位
+var indFirstPos = {};
+var indPosCounter = 0;
+
+function toggleInd(el){
+  var ind = el.getAttribute('data-ind');
+  var idx = selectedInds.indexOf(ind);
+  if(idx >= 0){
+    // 取消选择
+    selectedInds.splice(idx, 1);
+    el.classList.remove('on');
+  } else {
+    // 添加选择
+    if(selectedInds.length >= MAX_IND){
+      alert('最多选择'+MAX_IND+'个副指标');
+      return;
+    }
+    // 记录首次选中的位置
+    if(!(ind in indFirstPos)) indFirstPos[ind] = indPosCounter++;
+    // 找到应该插入的位置：按首次选中顺序
+    var insertIdx = selectedInds.length; // 默认追加到末尾
+    var myPos = indFirstPos[ind];
+    for(var i=0;i<selectedInds.length;i++){
+      if(indFirstPos[selectedInds[i]] > myPos){
+        insertIdx = i;
+        break;
+      }
+    }
+    selectedInds.splice(insertIdx, 0, ind);
+    el.classList.add('on');
+  }
+  // 更新编号
+  updateIndNums();
+  // 重新绘制
+  refreshChart();
 }
+
+function updateIndNums(){
+  var chips = document.querySelectorAll('.ind-chip');
+  chips.forEach(function(c){
+    var ind = c.getAttribute('data-ind');
+    var idx = selectedInds.indexOf(ind);
+    var numEl = c.querySelector('.num');
+    if(idx >= 0){
+      if(!numEl){numEl = document.createElement('span');numEl.className='num';c.appendChild(numEl)}
+      numEl.textContent = idx+1;
+    } else {
+      if(numEl) numEl.remove();
+    }
+  });
+}
+
+function refreshChart(){
+  if(T.d&&T.d.klines){
+    var marks=T.buyPoint?[{date:T.buyPoint.date,price:T.buyPoint.price,type:'buy'}]:[];
+    var trainStep=+document.getElementById('sL').value||90;
+    drawK(T.ct,T.d.klines,marks,trainStep);
+  }
+  if(ST.ct&&ST.klines&&ST.klines.length){
+    var show=ST.klines.slice(0,ST.curDay);
+    var marks=ST.trades.filter(function(t){return t.action==='buy'||t.action==='sell'}).map(function(t){return{date:t.date,price:t.price,type:t.action}});
+    drawK(ST.ct,show,marks,ST.step||90);
+  }
 }
 
 // ===== 个股模式状态 =====
@@ -302,38 +455,70 @@ window.onresize=function(){T.ct&&T.ct.resize();ST.ct&&ST.ct.resize()}
 }
 
 // ===== 绘制K线（带参考线）=====
-function drawK(ct,ks,si,marks,visibleCount){
+var oh_cache = [];
+function drawK(ct,ks,marks,visibleCount){
 if(!ks||!ks.length)return;
+var isM=window.innerWidth<768;var gl=isM?'12%':'8%';
+// 布局：K线 8%~48%，成交量 50%~58%，副指标从60%开始
+oh_cache = ks.map(function(k){return[k.open,k.close,k.low,k.high]});
 var dt=ks.map(function(k){return k.date});
-var oh=ks.map(function(k){return[k.open,k.close,k.low,k.high]});
-var vl=ks.map(function(k){return k.volume||0});
 
-// 计算成交量参考线
+// 像素布局：K线和成交量固定，副指标从基础高度之后平分
+var baseH = 700, indPanelH = 200;
+var nInd = selectedInds.length;
+var kTopPx = 50, kHPx = Math.round((baseH - kTopPx) * 0.55);
+var indGap = 30; var firstGap = 30;
+var volTopPx = kTopPx + kHPx + 55, volHPx = Math.round((baseH - kTopPx) * 0.2);
+var grids = [{left:gl,right:'3%',top:kTopPx,height:kHPx}];
+grids.push({left:gl,right:'3%',top:volTopPx,height:volHPx});
+var xAxes = [{type:'category',data:dt,gridIndex:0,axisLabel:{color:'#8b949e',fontSize:10},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}}];
+xAxes.push({type:'category',data:dt,gridIndex:1,axisLabel:{show:false},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}});
+var yAxes = [
+{scale:true,gridIndex:0,splitLine:{lineStyle:{color:'#30363d',width:1}},axisLabel:{color:'#8b949e'},axisLine:{lineStyle:{color:'#30363d'}}},
+{scale:true,gridIndex:1,splitLine:{show:false},axisLabel:{color:'#8b949e',fontSize:9,formatter:function(v){return(v/1e8).toFixed(1)+'亿'}},axisLine:{lineStyle:{color:'#30363d'}},min:0}
+];
+
+var indStartPx = baseH - 65;
+for(var gi=0;gi<nInd;gi++){
+  var gap = gi === 0 ? firstGap : indGap; var gTop = indStartPx + gi * indPanelH + (gi === 0 ? 0 : (gi-1) * indGap + firstGap);
+  var gIdx = gi + 2;
+  grids.push({left:gl,right:'3%',top:gTop,height:indPanelH - gap});
+  xAxes.push({type:'category',data:dt,gridIndex:gIdx,axisLabel:{show:false},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}});
+  yAxes.push({scale:true,gridIndex:gIdx,splitLine:{lineStyle:{color:'#21262d',type:'dashed'}},axisLabel:{color:'#8b949e',fontSize:8},axisLine:{lineStyle:{color:'#30363d'}}});
+}
+
+var xIdxAll = xAxes.map(function(_,i){return i});
+
+// 成交量series
+var series = [
+{name:'K',type:'candlestick',data:oh_cache,xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#ef4444',color0:'#22c55e',borderColor:'#ef4444',borderColor0:'#22c55e'},markLine:{silent:true,symbol:'none',data:(marks||[]).map(function(m){var cfg={buy:{label:'B',color:'#ef4444'},sell:{label:'S',color:'#22c55e'},add:{label:'加',color:'#f59e0b'},reduce:{label:'减',color:'#06b6d4'},t:{label:'T',color:'#a855f7'}};var c=cfg[m.type]||cfg.buy;return{xAxis:m.date,label:{show:true,formatter:c.label,position:'end',color:c.color,fontSize:12,fontWeight:'bold',offset:[0,4]},lineStyle:{color:'rgba(255,255,255,0.15)',width:1,type:'dotted'}}})}},
+{name:'MA5',type:'line',data:ks.map(function(k){return k.ma5}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#60a5fa'},lineStyle:{width:1.5}},
+{name:'MA10',type:'line',data:ks.map(function(k){return k.ma10}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#f59e0b'},lineStyle:{width:1.5}},
+{name:'MA20',type:'line',data:ks.map(function(k){return k.ma20}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#a855f7'},lineStyle:{width:1.5}},
+{name:'MA30',type:'line',data:ks.map(function(k){return k.ma30}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#ec4899'},lineStyle:{width:1.5}}
+];
+
+// 成交量（固定第2个grid）
+var vl=ks.map(function(k){return k.volume||0});
 var maxVol=Math.max.apply(null,vl);
 var halfVol=maxVol/2;
+series.push({name:'成交量',type:'bar',data:vl.map(function(v,i){return{value:v,itemStyle:{color:oh_cache[i][1]>=oh_cache[i][0]?'rgba(239,68,68,0.6)':'rgba(34,197,94,0.6)'}}}),xAxisIndex:1,yAxisIndex:1,markLine:{silent:true,symbol:'none',data:[{yAxis:maxVol,label:{formatter:'最大:'+fv(maxVol),position:'end',color:'#eab308',fontSize:9},lineStyle:{color:'#eab308',type:'dashed',width:1}},{yAxis:halfVol,label:{formatter:'半:'+fv(halfVol),position:'end',color:'#eab308',fontSize:9},lineStyle:{color:'#eab308',type:'dashed',width:1}}]}});
 
-// 计算MACD参考线
-var macdVals=ks.map(function(k){return Math.max(Math.abs(k.macd_bar),Math.abs(k.macd_dif),Math.abs(k.macd_dea))});
-var maxMacd=Math.max.apply(null,macdVals);
-if(maxMacd===0)maxMacd=1;
-var halfMacd=maxMacd/2;
-
-var ss=[];
-if(si==='kdj'){
-ss=[
-{name:'K',type:'line',data:ks.map(function(k){return k.kdj_k}),smooth:true,symbol:'none',xAxisIndex:3,yAxisIndex:3,itemStyle:{color:'#60a5fa'},lineStyle:{width:1.5}},
-{name:'D',type:'line',data:ks.map(function(k){return k.kdj_d}),smooth:true,symbol:'none',xAxisIndex:3,yAxisIndex:3,itemStyle:{color:'#f59e0b'},lineStyle:{width:1.5}},
-{name:'J',type:'line',data:ks.map(function(k){return k.kdj_j}),smooth:true,symbol:'none',xAxisIndex:3,yAxisIndex:3,itemStyle:{color:'#a855f7'},lineStyle:{width:1.5},
-markLine:{silent:true,symbol:'none',data:[{yAxis:20,label:{formatter:'20',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:50,label:{formatter:'50',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:80,label:{formatter:'80',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}}]}}
-];
-}else{
-ss=[
-{name:'DMA',type:'line',data:ks.map(function(k){return k.dma}),smooth:true,symbol:'none',xAxisIndex:3,yAxisIndex:3,itemStyle:{color:'#60a5fa'},lineStyle:{width:1.5}},
-{name:'AMA',type:'line',data:ks.map(function(k){return k.dma_ama}),smooth:true,symbol:'none',xAxisIndex:3,yAxisIndex:3,itemStyle:{color:'#f59e0b'},lineStyle:{width:1.5},
-markLine:{silent:true,symbol:'none',data:[{yAxis:20,label:{formatter:'20',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:50,label:{formatter:'50',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:80,label:{formatter:'80',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}}]}}
-];
+// 每个选中的副指标
+console.log('drawK selectedInds:', JSON.stringify(selectedInds));
+for(var gi=0;gi<nInd;gi++){
+  var ind = selectedInds[gi];
+  var gIdx = gi + 2;
+  console.log('  panel', gi, '->', ind, 'gridIdx', gIdx);
+  var indSeries = getIndSeries(ind, ks, gIdx, gIdx);
+  series = series.concat(indSeries);
 }
-var isM=window.innerWidth<768;var gl=isM?'12%':'8%';
+
+var totalH = baseH + nInd * indPanelH + nInd * indGap;
+var chartEl = ct.getDom();
+if(chartEl) chartEl.style.height = totalH + 'px';
+ct.resize();
+ct.clear();
 ct.setOption({
 backgroundColor:'#1c2333',animation:false,
 tooltip:{trigger:'axis',axisPointer:{type:'cross'},confine:true,className:'tip',textStyle:{fontSize:12},formatter:function(ps){
@@ -343,31 +528,13 @@ var ds=dp>=0?'+'+r2(dp)+'%':r2(dp)+'%';
 var dc=dp>=0?'#ef4444':'#22c55e';
 return '<b>'+k.date+'</b> <span style="color:'+dc+'">'+ds+'</span><br/>'+'开:'+r2(k.open)+' 收:'+r2(k.close)+'<br/>'+'高:'+r2(k.high)+' 低:'+r2(k.low)+'<br/>'+'MA5:'+r2(k.ma5)+' MA20:'+r2(k.ma20)+'<br/>'+'DIF:'+r2(k.macd_dif)+' DEA:'+r2(k.macd_dea)+'<br/>'+'K:'+r2(k.kdj_k)+' D:'+r2(k.kdj_d)+' J:'+r2(k.kdj_j)+'<br/>'+'量:'+fv(k.volume||0)
 }},
-legend:{data:['K','MA5','MA10','MA20','MA30'].concat(ss.map(function(s){return s.name})),textStyle:{color:'#8b949e'},top:5},
-grid:[{left:gl,right:'3%',top:'10%',height:'40%'},{left:gl,right:'3%',top:'55%',height:'10%'},{left:gl,right:'3%',top:'68%',height:'10%'},{left:gl,right:'3%',top:'82%',height:'12%'}],
-xAxis:[{type:'category',data:dt,gridIndex:0,axisLabel:{color:'#8b949e',fontSize:10},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}},{type:'category',data:dt,gridIndex:1,axisLabel:{show:false},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}},{type:'category',data:dt,gridIndex:2,axisLabel:{show:false},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}},{type:'category',data:dt,gridIndex:3,axisLabel:{show:false},axisLine:{lineStyle:{color:'#30363d'}},splitLine:{show:false}}],
-yAxis:[
-{scale:true,gridIndex:0,splitLine:{lineStyle:{color:'#30363d',width:1}},axisLabel:{color:'#8b949e'},axisLine:{lineStyle:{color:'#30363d'}}},
-{scale:true,gridIndex:1,splitLine:{show:false},axisLabel:{color:'#8b949e',fontSize:9,formatter:function(v){return(v/1e8).toFixed(1)+'亿'}},axisLine:{lineStyle:{color:'#30363d'}},min:0},
-{scale:true,gridIndex:2,splitLine:{show:false},axisLabel:{color:'#8b949e',fontSize:9},axisLine:{lineStyle:{color:'#30363d'}}},
-{scale:true,gridIndex:3,splitLine:{lineStyle:{color:'#21262d',type:'dashed'}},axisLabel:{color:'#8b949e',fontSize:9},axisLine:{lineStyle:{color:'#30363d'}}}
-],
-dataZoom:[{type:'inside',xAxisIndex:[0,1,2,3],start:dt.length>(visibleCount||60)?Math.round((1-(visibleCount||60)/dt.length)*100):0,end:100,minSpan:5}],
-series:[
-{name:'K',type:'candlestick',data:oh,xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#ef4444',color0:'#22c55e',borderColor:'#ef4444',borderColor0:'#22c55e'},markLine:{silent:true,symbol:'none',data:(marks||[]).map(function(m){var cfg={buy:{label:'B',color:'#ef4444'},sell:{label:'S',color:'#22c55e'},add:{label:'加',color:'#f59e0b'},reduce:{label:'减',color:'#06b6d4'},t:{label:'T',color:'#a855f7'}};var c=cfg[m.type]||cfg.buy;return{xAxis:m.date,label:{show:true,formatter:c.label,position:'end',color:c.color,fontSize:12,fontWeight:'bold',offset:[0,4]},lineStyle:{color:'rgba(255,255,255,0.15)',width:1,type:'dotted'}}})}},
-{name:'MA5',type:'line',data:ks.map(function(k){return k.ma5}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#60a5fa'},lineStyle:{width:1.5}},
-{name:'MA10',type:'line',data:ks.map(function(k){return k.ma10}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#f59e0b'},lineStyle:{width:1.5}},
-{name:'MA20',type:'line',data:ks.map(function(k){return k.ma20}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#a855f7'},lineStyle:{width:1.5}},
-{name:'MA30',type:'line',data:ks.map(function(k){return k.ma30}),smooth:0.3,sampling:'average',symbol:'none',xAxisIndex:0,yAxisIndex:0,itemStyle:{color:'#ec4899'},lineStyle:{width:1.5}},
-{name:'成交量',type:'bar',data:vl.map(function(v,i){return{value:v,itemStyle:{color:oh[i][1]>=oh[i][0]?'rgba(239,68,68,0.6)':'rgba(34,197,94,0.6)'}}}),xAxisIndex:1,yAxisIndex:1,
-markLine:{silent:true,symbol:'none',data:[{yAxis:maxVol,label:{formatter:'最大:'+fv(maxVol),position:'end',color:'#eab308',fontSize:9},lineStyle:{color:'#eab308',type:'dashed',width:1}},{yAxis:halfVol,label:{formatter:'半:'+fv(halfVol),position:'end',color:'#eab308',fontSize:9},lineStyle:{color:'#eab308',type:'dashed',width:1}}]}},
-{name:'DIF',type:'line',data:ks.map(function(k){return k.macd_dif}),smooth:0.3,symbol:'none',xAxisIndex:2,yAxisIndex:2,itemStyle:{color:'#60a5fa'},lineStyle:{width:1.5}},
-{name:'DEA',type:'line',data:ks.map(function(k){return k.macd_dea}),smooth:0.3,symbol:'none',xAxisIndex:2,yAxisIndex:2,itemStyle:{color:'#f59e0b'},lineStyle:{width:1.5}},
-{name:'MACD',type:'bar',data:ks.map(function(k){return{value:k.macd_bar,itemStyle:{color:k.macd_bar>=0?'#ef4444':'#22c55e'}}}),xAxisIndex:2,yAxisIndex:2,
-markLine:{silent:true,symbol:'none',data:[{yAxis:0,label:{formatter:'0',position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'solid',width:1}},{yAxis:maxMacd,label:{formatter:r2(maxMacd),position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:halfMacd,label:{formatter:r2(halfMacd),position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:-maxMacd,label:{formatter:r2(-maxMacd),position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}},{yAxis:-halfMacd,label:{formatter:r2(-halfMacd),position:'end',color:'#8b949e',fontSize:9},lineStyle:{color:'#4b5563',type:'dashed',width:1}}]}}
-
-].concat(ss)
-},true)
+legend:{data:['K','MA5','MA10','MA20','MA30'].concat(series.filter(function(s){return s.name!=='K'}).map(function(s){return s.name})),textStyle:{color:'#8b949e'},top:5},
+grid:grids,
+xAxis:xAxes,
+yAxis:yAxes,
+dataZoom:[{type:'inside',xAxisIndex:xIdxAll,start:dt.length>(visibleCount||60)?Math.round((1-(visibleCount||60)/dt.length)*100):0,end:100,minSpan:5}],
+series:series
+})
 }
 
 // ===== 短线交易模拟 =====
@@ -498,7 +665,7 @@ sim.ops.forEach(function(op){
   var mType = op.type==='加仓'?'add':op.type==='减仓'?'reduce':'t';
   marks.push({date:op.date, price:op.price, type:mType});
 });
-drawK(T.ct,d.klines,T.si,marks,l);
+drawK(T.ct,d.klines,marks,l);
 
 // 目标模式：更新当前价格显示
 if(T.isTarget){
@@ -565,8 +732,8 @@ try{var opt=T.ct.getOption();if(opt&&opt.dataZoom&&opt.dataZoom[0]){zoomStart=op
 // 标记买入点+卖出点
 var marks=[{date:T.buyPoint.date,price:T.buyPoint.price,type:'buy'}];
 if(a==='sell')marks.push({date:T.a.date,price:T.a.close,type:'sell'});
-var lk2=T.d.klines[T.d.klines.length-1];var ak={date:T.a.date,open:T.a.open,close:T.a.close,high:T.a.high,low:T.a.low,volume:0,ma5:lk2.ma5,ma10:lk2.ma10,ma20:lk2.ma20,ma30:lk2.ma30,macd_dif:lk2.macd_dif,macd_dea:lk2.macd_dea,macd_bar:lk2.macd_bar,kdj_k:lk2.kdj_k,kdj_d:lk2.kdj_d,kdj_j:lk2.kdj_j,dma:lk2.dma,dma_ama:lk2.dma_ama};
-drawK(T.ct,T.d.klines.concat([ak]),T.si,marks,+document.getElementById('sL').value||90);
+var lk2=T.d.klines[T.d.klines.length-1];var ak={date:T.a.date,open:T.a.open,close:T.a.close,high:T.a.high,low:T.a.low,volume:0,ma5:lk2.ma5,ma10:lk2.ma10,ma20:lk2.ma20,ma30:lk2.ma30,macd_dif:lk2.macd_dif,macd_dea:lk2.macd_dea,macd_bar:lk2.macd_bar,kdj_k:lk2.kdj_k,kdj_d:lk2.kdj_d,kdj_j:lk2.kdj_j,dma:lk2.dma,dma_ama:lk2.dma_ama,rsi_6:lk2.rsi_6,rsi_12:lk2.rsi_12,rsi_24:lk2.rsi_24,wr_14:lk2.wr_14,wr_6:lk2.wr_6,boll_upper:lk2.boll_upper,boll_mid:lk2.boll_mid,boll_lower:lk2.boll_lower,bias_6:lk2.bias_6,bias_12:lk2.bias_12,bias_24:lk2.bias_24,obv:lk2.obv,mfi:lk2.mfi,vr:lk2.vr,wvad:lk2.wvad,adx:lk2.adx,plus_di:lk2.plus_di,minus_di:lk2.minus_di};
+ drawK(T.ct,T.d.klines.concat([ak]),marks,+document.getElementById('sL').value||90);
 // 恢复缩放状态
 if(zoomStart!==0||zoomEnd!==100)T.ct.dispatchAction({type:'dataZoom',start:zoomStart,end:zoomEnd});
 var pe=document.getElementById('dP');
@@ -749,7 +916,7 @@ if(!ST.ct)ST.ct=echarts.init(document.getElementById('chart2'),'dark');
 // 只显示前curDay条，K线逐条出现
 var show=ST.klines.slice(0,ST.curDay);
 var marks=ST.trades.filter(function(t){return t.action==='buy'||t.action==='sell'}).map(function(t){return{date:t.date,price:t.price,type:t.action}});
-drawK(ST.ct,show,T.si,marks,ST.step||90);
+drawK(ST.ct,show,marks,ST.step||90);
 if(!show.length)return;
 var lk=show[show.length-1];
 var cp=0;if(show.length>1){var pk=show[show.length-2];cp=(lk.close-pk.close)/pk.close*100}

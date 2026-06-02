@@ -222,6 +222,64 @@ def get_training_data(code, start_idx, length):
     dma, ama = calc_dma(close)
     segment['dma'] = dma
     segment['dma_ama'] = ama
+    # RSI
+    for p in [6, 12, 24]:
+        delta = close.diff()
+        gain = delta.clip(lower=0)
+        loss = (-delta).clip(lower=0)
+        avg_gain = gain.ewm(span=p, adjust=False).mean()
+        avg_loss = loss.ewm(span=p, adjust=False).mean()
+        rs = avg_gain / avg_loss.replace(0, np.nan)
+        segment[f'rsi_{p}'] = (100 - (100 / (1 + rs))).fillna(50)
+    # WR
+    for p in [14, 6]:
+        hh = high.rolling(window=p, min_periods=1).max()
+        ll = low.rolling(window=p, min_periods=1).min()
+        segment[f'wr_{p}'] = ((hh - close) / (hh - ll) * -100).fillna(-50)
+    # BOLL
+    mid = close.rolling(window=20, min_periods=1).mean()
+    std = close.rolling(window=20, min_periods=1).std().fillna(0)
+    segment['boll_upper'] = mid + 2 * std
+    segment['boll_mid'] = mid
+    segment['boll_lower'] = mid - 2 * std
+    # BIAS
+    for p in [6, 12, 24]:
+        ma_p = close.rolling(window=p, min_periods=1).mean()
+        segment[f'bias_{p}'] = (close - ma_p) / ma_p * 100
+    # OBV
+    direction = np.sign(close.diff()).fillna(0)
+    segment['obv'] = (direction * segment['volume']).cumsum()
+    # MFI
+    tp = (high + low + close) / 3
+    mf = tp * segment['volume']
+    tp_diff = tp.diff()
+    pos_mf = mf.where(tp_diff > 0, 0).rolling(window=14, min_periods=1).sum()
+    neg_mf = mf.where(tp_diff <= 0, 0).rolling(window=14, min_periods=1).sum()
+    segment['mfi'] = (100 - 100 / (1 + pos_mf / neg_mf.replace(0, np.nan))).fillna(50)
+    # VR
+    delta_c = close.diff()
+    up_vol = segment['volume'].where(delta_c > 0, 0).rolling(window=24, min_periods=1).sum()
+    down_vol = segment['volume'].where(delta_c < 0, 0).rolling(window=24, min_periods=1).sum()
+    eq_vol = segment['volume'].where(delta_c == 0, 0).rolling(window=24, min_periods=1).sum()
+    segment['vr'] = ((up_vol + eq_vol/2) / (down_vol + eq_vol/2).replace(0, np.nan) * 100).fillna(100)
+    # WVAD
+    wl = ((close - low) - (high - close)) / (high - low).replace(0, np.nan)
+    wl = wl.fillna(0)
+    segment['wvad'] = (wl * segment['volume']).rolling(window=24, min_periods=1).sum()
+    # DMI
+    up_move = high.diff()
+    down_move = -low.diff()
+    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0)
+    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0)
+    tr1 = high - low
+    tr2 = (high - close.shift(1)).abs()
+    tr3 = (low - close.shift(1)).abs()
+    tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+    atr = tr.ewm(span=14, adjust=False).mean()
+    segment['plus_di'] = (plus_dm.ewm(span=14, adjust=False).mean() / atr.replace(0, np.nan) * 100).fillna(0)
+    segment['minus_di'] = (minus_dm.ewm(span=14, adjust=False).mean() / atr.replace(0, np.nan) * 100).fillna(0)
+    dx = ((segment['plus_di'] - segment['minus_di']).abs() / (segment['plus_di'] + segment['minus_di']).replace(0, np.nan) * 100).fillna(0)
+    segment['adx'] = dx.ewm(span=14, adjust=False).mean()
     result = segment.iloc[60:].copy().reset_index(drop=True)
     result = result.fillna(0)
     records = []
@@ -237,7 +295,16 @@ def get_training_data(code, start_idx, length):
             "macd_bar": r2(row['macd_bar']),
             "kdj_k": r2(row['kdj_k']), "kdj_d": r2(row['kdj_d']),
             "kdj_j": r2(row['kdj_j']),
-            "dma": r2(row['dma']), "dma_ama": r2(row['dma_ama'])
+            "dma": r2(row['dma']), "dma_ama": r2(row['dma_ama']),
+            "rsi_6": r2(row['rsi_6']), "rsi_12": r2(row['rsi_12']), "rsi_24": r2(row['rsi_24']),
+            "wr_14": r2(row['wr_14']), "wr_6": r2(row['wr_6']),
+            "boll_upper": r2(row['boll_upper']), "boll_mid": r2(row['boll_mid']), "boll_lower": r2(row['boll_lower']),
+            "bias_6": r2(row['bias_6']), "bias_12": r2(row['bias_12']), "bias_24": r2(row['bias_24']),
+            "obv": r2(row['obv']),
+            "mfi": r2(row['mfi']),
+            "vr": r2(row['vr']),
+            "wvad": r2(row['wvad']),
+            "adx": r2(row['adx']), "plus_di": r2(row['plus_di']), "minus_di": r2(row['minus_di'])
         })
     return records
 
